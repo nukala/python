@@ -45,6 +45,15 @@ basern = { workspace = true }
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[dependency-groups]
+dev = [
+    "ty>=0.0.107",
+]
+
+[tool.ty.rules]
+# loosen or tighten individual rules
+possibly-unresolved-reference = "warn"
+
 [tool.hatch.build.targets.wheel]
 packages = ["basern"]  # Tell uv to make this folder importable
 

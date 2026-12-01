@@ -321,11 +321,11 @@ def main() -> int:
     try:
         converted: bool = False
         converted, jpg = png_to_jpg(args.input, verbosity=args.verbosity)
-        compress_jpeg(jpg.__str__(), args.output_dir, args.quality, resize_factor = args.resize, verbosity=verbosity)
+        compress_jpeg(str(jpg), args.output_dir, args.quality, resize_factor = args.resize, verbosity=verbosity)
         if converted:
             if verbosity > 1:
                 print(f"{func} deleting {str(jpg)}")
-            Path(jpg.__str__()).unlink()
+            Path(str(jpg)).unlink()
         return 0
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
