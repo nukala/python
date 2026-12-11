@@ -41,7 +41,7 @@ class Klass:
             dflt_yn: Annotated[YN_Values, typer.Option("-d", "-default", "--default", 
                                                           help="YES OR NO enum values")] = YN_Values.NO,
     
-            verbosity: Annotated[int, typer.Option("-v", count=True, show_default=True,
+            verbosity: Annotated[int, typer.Option("-v", count=True, show_default=False,
                                                    help="Set verbosity level. Allows -vvv for more verbosity")] = 0,
             vlevel: Annotated[int, typer.Option("--verbosity", "-vrb", show_default=False,
                                                 help="Specify a verbosity level, 1=warning, 2=info,3=debug etc.")] = 0,

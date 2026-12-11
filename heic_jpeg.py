@@ -10,6 +10,7 @@ from ghsv import dbgln
 #    "multipledispatch",
 #    "pillow",
 #    "pillow-heif",
+#    "typer",
 # ]
 # ///
 

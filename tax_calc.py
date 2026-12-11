@@ -22,7 +22,7 @@ app = typer.Typer(
     context_settings={
         "allow_extra_args": True,
         "help_option_names": ["-h", "--help", "-?"],
-        "ignore_unknown_options": True,
+        "ignore_unknown_options": False,
     },
 )
 
@@ -34,6 +34,15 @@ app = typer.Typer(
 # Include clear method docstrings, type hints, tests/examples, and explain tax treatment and limitations.
 
 INF = float("inf")
+FED_BRACKETS: tuple[tuple[float, float], ...] = (   # (bracket top in taxable income, rate)
+    (24_800, .10), (100_800, .12), (211_400, .22), (403_550, .24),
+    (512_450, .32), (768_700, .35), (INF, .37),
+)
+CA_BRACKETS: tuple[tuple[float, float], ...] = (   # (bracket top in taxable income, rate)
+    (22_912, .01), (54_314, .02), (85_722, .04), (118_996, .06),
+    (150_394, .08), (768_218, .093), (921_854, .103), (1_536_426, .113),
+    (INF, .123),
+)
 
 # slots saves memory, frozen stops accidental changes. 
 #   dataclass forces use by field_names ONLY
@@ -87,6 +96,7 @@ class TaxCalculator:
         business_income: float = 0.0 # any other businesses, net after biz expenses 
         bonus: float = 0.0
 
+        brief_summary: bool = False
 
         # unemployment: float = 0.0 
         # other_taxable_income: float = 0.0
@@ -102,32 +112,22 @@ class TaxCalculator:
     def calculate_taxes(
         # Core inputs collected strictly as strings to prevent premature Typer errors
         salary_str: str = typer.Option("0", "--salary", "-s", show_default=False,
-            help="Combined W-2 salary and wage income (e.g., 140k)",
-        ),
-        ssa_str: str = typer.Option(
-            "0", "-ssa", "--ssa", "--social-security", show_default=False, help="Social security payments"
-        ),
-        bonus_str: str = typer.Option(
-            "0", "--bonus", "-b", show_default=False, help="Bonuses, commissions, and tips"
-        ),
-        interest_str: str = typer.Option(
-            "0", "--interest", "-i", show_default=False, help="Taxable bank interest and short-term dividends"
-        ),
-        stcg_str: str = typer.Option(
-            "0", "--stcg", "-st", show_default=False, help="Short-Term Capital Gains (held 1 year or less)"
-        ),
-        business_str: str = typer.Option("0", "--business", "-biz", help="Net business/freelance income"),
-        rental_str: str = typer.Option("0", "-rntl", "--rental", help="Net rental income after expenses"),
+                                       help="Combined W-2 salary and pension income (e.g., 100k)",),
+        ssa_str: str = typer.Option("0", "-ssa", "--ssa", "--social-security", show_default=False, help="Social security payments"),
+        bonus_str: str = typer.Option("0", "--bonus", "-b", show_default=False, help="Bonuses, commissions, and tips"),
+        interest_str: str = typer.Option("0", "--interest", "-i", show_default=False, help="Taxable bank interest and short-term dividends"),
+        stcg_str: str = typer.Option("0", "--stcg", "-st", show_default=False, help="Short-Term Capital Gains (held 1 year or less)"),
+        business_str: str = typer.Option("0", "--business", "-biz", show_default=False, help="Net business/freelance income"),
+        rental_str: str = typer.Option("0", "-rntl", "--rental", show_default=False, help="Net rental income after expenses"),
         retirement_str: str = typer.Option("0", "--retirement", "-retr", "--retire-dist", "-dist",
-            show_default=False, help="Traditional IRA / 401(k) withdrawals",
-        ),
-        ltcg_str: str = typer.Option("0", "--ltcg", "-lt", help="Long-Term Capital Gains"),
+            show_default=False, help="Traditional IRA / 401(k) withdrawals"),
+        ltcg_str: str = typer.Option("0", "--ltcg", "-lt", show_default=False, help="Long-Term Capital Gains"),
         qualdv_str: str = typer.Option("0", "--qualdiv", "-qd", show_default=False, help="Qualified Dividends - WIP"),
-        pretax_str: str = typer.Option("0", "--pretax", "-pt", show_default=False,
-            help="Pre-tax traditional 401k/IRA/HSA contributions",),
+        pretax_str: str = typer.Option("0", "--pretax", "-pt", show_default=False, help="Pre-tax traditional 401k/IRA/HSA contributions"),
+        brief: Annotated[bool, typer.Option("-brf", "--brief", help="Brief summary, only tax lines")]=False,
 
 
-        verbosity: Annotated[int, typer.Option("-v", count=True, 
+        verbosity: Annotated[int, typer.Option("-v", count=True, show_default=False, 
                                                help="Set verbosity level. Allows -vvv", ), ] = 0,
         vlevel: Annotated[int, typer.Option("--verbosity", "-vrb", show_default=False,
                 help="Specify a verbosity level, 1=warning, 2=info,3=debug etc.", ), ] = 0,
@@ -140,6 +140,7 @@ class TaxCalculator:
             verbosity = vlevel
         cfg: TaxCalculator.TaxCalcCfg = TaxCalculator.TaxCalcCfg()
         cfg.verbosity = verbosity
+        cfg.brief_summary = brief
         try:
             # Convert all incoming strings to real floats
             cfg.salary = parse_numeric_string(salary_str, "salary", verbosity)
@@ -287,10 +288,6 @@ class TaxCalculator:
         NIIT_RATE: float = 0.038
         NIIT_THRESHOLD: float = 250_000  # MAGI threshold, not inflation-indexed
 
-        FED_BRACKETS: tuple[tuple[float, float], ...] = (   # (bracket top in taxable income, rate)
-            (24_800, .10), (100_800, .12), (211_400, .22), (403_550, .24),
-            (512_450, .32), (768_700, .35), (INF, .37),
-        )
         ordinary: float = (cfg.salary + cfg.taxable_interest + cfg.short_term_cg
                         + cfg.retirement_dist + cfg.rental_income
                         + cfg.business_income)
@@ -359,11 +356,6 @@ class TaxCalculator:
         # 2026 California, Married/RDP Filing Jointly (FTB Schedule Y, Oct 2026 Tax News)
         CA_STD_DEDUCTION: float = 11_800
         CA_EXEMPTION_CREDIT: float = 316        # joint personal exemption credit, reduces tax directly
-        CA_BRACKETS: tuple[tuple[float, float], ...] = (   # (bracket top in taxable income, rate)
-            (22_912, .01), (54_314, .02), (85_722, .04), (118_996, .06),
-            (150_394, .08), (768_218, .093), (921_854, .103), (1_536_426, .113),
-            (INF, .123),
-        )
         CA_MHS_THRESHOLD: float = 1_000_000     # Mental Health Services surcharge starts here
         CA_MHS_RATE: float = 0.01
 
@@ -403,6 +395,7 @@ class TaxCalculator:
             bracket, i.e. the one the next dollar would be taxed in.
         """
         func:str = get_func_name_with_sys(StackDump.CALLER, verbosity)
+        taxable = max(0.0, taxable)
         tax: float = 0.0
         lo: float = 0.0    # bottom of the current bracket
 
@@ -426,9 +419,10 @@ class TaxCalculator:
         typer.secho("========== FEDERAL TAX (IRS) ==========", 
                     fg=typer.colors.GREEN, bold=True)
         typer.echo(f"Federal Taxable Ordinary:    ${fed.taxable:,.2f}")
-        if fed.pref_taxable > 0:
-            typer.echo(f"               Preferred:    ${fed.pref_taxable:,.0f}")
-        typer.echo(f"Estimated Ordinary Tax:      ${fed.fed_tax:,.2f}")
+        if not cfg.brief_summary:
+            if fed.pref_taxable > 0:
+                typer.echo(f"               Preferred:    ${fed.pref_taxable:,.0f}")
+            typer.echo(f"Estimated Ordinary Tax:      ${fed.fed_tax:,.2f}")
         fed_tax_rate = (0.0 if fed.total_income <= 0 or fed.fed_tax <= 0 
                         else (fed.fed_tax * 100.0) / (fed.total_income))        
         typer.secho(
@@ -442,14 +436,16 @@ class TaxCalculator:
         # print(f"=={fed}")
         # print(f"\n\n")
 
+    # WIP: add -brf or --brief to skip income summary and show only tax, no bracket lines
     def show_ca_results(self, cfg:TaxCalcCfg, ca:CATaxResult) -> None:
         if cfg.verbosity > 1:
             typer.secho("\n")
         typer.secho("========== CALIFORNIA STATE TAX ==========",
             fg=typer.colors.YELLOW, bold=True,)
         typer.echo(f"California Taxable Income:   ${ca.taxable:,.2f}")
-        typer.echo(f"CA Marginal rate and limit:  {ca.marginal_rate_pct:,.2f}%"
-                   f" and ${ca.marginal_max_limit:,.0f}")
+        if not cfg.brief_summary:
+            typer.echo(f"CA Marginal rate and limit:  {ca.marginal_rate_pct:,.2f}%"
+                    f" and ${ca.marginal_max_limit:,.0f}")
         typer.secho(
             f"Total Estimated CA Tax:      ${ca.ca_tax:,.2f}"
             f" ({ca.marginal_rate_pct:,.2f}%)"
@@ -462,12 +458,13 @@ class TaxCalculator:
     def show_results(self, cfg: TaxCalcCfg, fed: TaxResult, ca: CATaxResult) -> None:
         if cfg.verbosity > 1:
             typer.secho("\n")
-        typer.secho("========== 2026 INCOME SUMMARY (MFJ) ==========", 
+        if not cfg.brief_summary:
+            typer.secho("========== 2026 INCOME SUMMARY (MFJ) ==========", 
                     fg=typer.colors.CYAN, bold=True,)
-        typer.echo(f"Gross Ordinary Income:        ${fed.total_income:,.2f}")
-        typer.echo(f"Fed Marginal rate and limit:  {fed.marginal_rate_pct:,.2f}%"
-                   + f" and ${fed.marginal_max_limit:,.0f}")
-        typer.echo(f"Federal AGI:                  ${fed.agi:,.2f}")
+            typer.echo(f"Gross Ordinary Income:        ${fed.total_income:,.2f}")
+            typer.echo(f"Fed Marginal rate and limit:  {fed.marginal_rate_pct:,.2f}%"
+                    + f" and ${fed.marginal_max_limit:,.0f}")
+            typer.echo(f"Federal AGI:                  ${fed.agi:,.2f}")
 
         self.show_fed_results(cfg, fed)
         self.show_ca_results(cfg, ca)
@@ -482,15 +479,18 @@ class TaxCalculator:
         else:
             combined_rate = (fed.fed_tax + ca.ca_tax) / ordinary_max
         roth_str = ""
+        roth_diff_str = ""
         if cfg.retirement_dist > 0:
             actual_roth:float = cfg.retirement_dist * (1 - combined_rate) 
-            roth_str = f" roth=${actual_roth:,.0f} ({actual_roth-cfg.retirement_dist:,.0f})"
-        typer.secho(
-            f"COMBINED ESTIMATED TAX:      ${fed.fed_tax + ca.ca_tax:,.2f}"
+            roth_str = f"roth+=${actual_roth:,.0f}"
+            roth_diff_str = f"{actual_roth-cfg.retirement_dist:,.0f}"
+        typer.secho(f"COMBINED ESTIMATED TAX:      ${fed.fed_tax + ca.ca_tax:,.2f}"
             f" ({100.0 * combined_rate:,.2f}%) {roth_str}",
-            fg=typer.colors.MAGENTA,
-            bold=True,
+            fg=typer.colors.MAGENTA, bold=True,
+            nl=False if cfg.retirement_dist > 0 else True
         )
+        if len(roth_diff_str or '') > 0:
+            typer.secho(f" ({roth_diff_str})", fg=typer.colors.RED, bold=True)
 
 if __name__ == "__main__":
     app()
